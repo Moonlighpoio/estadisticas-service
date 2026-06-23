@@ -10,6 +10,7 @@ Prefijo de rutas: /api/estadisticas
 """
 import os
 from contextlib import asynccontextmanager
+from fastapi import Depends, FastAPI, Response, status
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,11 +42,24 @@ app.add_middleware(
 )
 
 
-# TODO (alumno): implementar las rutas de salud que usará Kubernetes:
-#   - liveness: ¿el proceso está vivo? (respuesta simple).
-#   - readiness: ¿está listo para recibir tráfico? Debe verificar la BD.
-# Luego configurar livenessProbe/readinessProbe en el Deployment de EKS.
+@app.get("/livez", status_code=status.HTTP_200_OK)
+def liveness():
+    """Sonda Liveness: Responde 200 si el proceso de la API está vivo."""
+    return {"status": "ok"}
 
+@app.get("/readyz")
+def readiness(response: Response):
+    """Sonda Readiness: Verifica que la BD esté levantada y aceptando conexiones."""
+    try:
+        # Reutilizamos la conexión nativa del proyecto
+        with conexion() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1;")
+        return {"status": "ready"}
+    except Exception as e:
+        # Si la BD falla, devolvemos 503 para que Kubernetes lo saque del balanceo
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "unavailable", "detail": "Falla de conexión a la base de datos"}
 
 @app.get("/api/estadisticas/mias")
 def mis_estadisticas(usuario: dict = Depends(usuario_actual)):
